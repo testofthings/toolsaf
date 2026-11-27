@@ -16,6 +16,9 @@ concurrency:
 
 permissions: {}
 
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
 jobs:
   checks:
     name: Code checks
@@ -165,9 +168,94 @@ jobs:
         with:
           skip-existing: true
 
+  image:
+    name: Publish container image
+    needs: [prepare, tag]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      # Build provenance attestation
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest || steps.pushed.outputs.digest }}
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - name: Log in to the container registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      # The registry allows overwriting tags, so a version is never pushed twice. "Re-run failed jobs" accepts an
+      # already pushed image only if this workflow attested it for this commit
+      - name: Check for an already pushed image
+        id: pushed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! docker buildx imagetools inspect "$IMAGE:$VERSION" > /dev/null 2>&1; then
+            exit 0
+          fi
+          if ! digest=$(gh attestation verify "oci://$IMAGE:$VERSION" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref refs/heads/main --source-digest "$GITHUB_SHA" \
+              --format json --jq '.[0].verificationResult.statement.subject[0].digest.sha256'); then
+            echo "::error::$IMAGE:$VERSION has no attestation from this workflow and commit, delete the package version and re-run"
+            exit 1
+          fi
+          echo "::notice::$IMAGE:$VERSION is already pushed and attested"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+          echo "digest=sha256:$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Build image
+        if: steps.pushed.outputs.pushed != 'true'
+        run: |
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --tag "$IMAGE:$VERSION" .
+
+      - name: Smoke test
+        if: steps.pushed.outputs.pushed != 'true'
+        run: |
+          docker run --rm "$IMAGE:$VERSION" python -m toolsaf.main --help
+          docker run --rm -v "$PWD/samples:/work:ro" "$IMAGE:$VERSION" python device-backend/statement.py
+
+      # The digest comes from the push itself, a lookup of the tag could see another writer's image
+      - name: Push image
+        id: push
+        if: steps.pushed.outputs.pushed != 'true'
+        run: |
+          docker push "$IMAGE:$VERSION"
+          digest=$(docker image inspect "$IMAGE:$VERSION" --format '{{range .RepoDigests}}{{println .}}{{end}}' | sed -n "s|^$IMAGE@||p" | head -n 1)
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::No digest for the pushed $IMAGE:$VERSION"
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: steps.pushed.outputs.pushed != 'true'
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
   github-release:
     name: GitHub release
-    needs: [prepare, publish]
+    needs: [prepare, publish, image]
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
@@ -181,7 +269,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          DIGEST: ${{ needs.image.outputs.digest }}
         run: |
+          printf '%s\n' "" "**Container image** (\`$DIGEST\`):" "\`\`\`shell" "docker pull $IMAGE:$VERSION" \
+            "gh attestation verify oci://$IMAGE:$VERSION --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/release.yml --source-ref refs/heads/main" \
+            "\`\`\`" >> artifacts/release-notes/release-notes.md
           gh release create "$VERSION" artifacts/dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
