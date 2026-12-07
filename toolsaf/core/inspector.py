@@ -76,6 +76,21 @@ class Inspector(EventInterface):
             return None  # old connection, old direction -> discard
 
         updated = set()   # entity which status updated
+        listeners: List[Entity] = []  # updated entities of other broadcast listeners, in order
+
+        def update_listener(entity: Entity) -> None:
+            """Mark entity of other broadcast listener updated, unless new"""
+            if not self._check_entity(entity):
+                updated.add(entity)
+                listeners.append(entity)
+
+        def report_expected(entity: Entity) -> None:
+            """Send expected verdict of updated entity"""
+            exp_ver = entity.get_expected_verdict()
+            assert exp_ver, f"Entity in update list, but verdict unkonwn {entity.long_name()}"
+            ev = Properties.EXPECTED.verdict(exp_ver)
+            self.system.call_listeners(lambda ln: ln.property_change(entity, ev))
+            updated.discard(entity)
 
         def update_seen_status(entity: Addressable) -> bool:
             """Update seen status of entity"""
@@ -107,12 +122,12 @@ class Inspector(EventInterface):
                 # matched, update seen status
                 change = c.set_seen_now()
                 if change:
-                    self._check_entity(c)
-                    updated.add(c)
-                change = c.target.set_seen_now()
+                    update_listener(c)
+                changed: List[Entity] = []
+                change = c.target.set_seen_now(changed)  # also the parent host
                 if change:
-                    self._check_entity(c.target)
-                    updated.add(c.target)
+                    for ent in changed:
+                        update_listener(ent)
             return True
 
         source, target = conn.source, conn.target
@@ -159,13 +174,11 @@ class Inspector(EventInterface):
                     lambda ln: ln.property_change(conn, (p, v)))  # pylint: disable=cell-var-from-loop
 
         for ent in entities:
-            if ent not in updated:
-                continue
-            exp_ver = ent.get_expected_verdict()
-            assert exp_ver, f"Entity in update list, but verdict unkonwn {ent.long_name()}"
-            ev = Properties.EXPECTED.verdict(exp_ver)
-            self.system.call_listeners(lambda ln: ln.property_change(ent, ev))  # pylint: disable=cell-var-from-loop
-            updated.discard(ent)
+            if ent in updated:
+                report_expected(ent)
+        for ent in listeners:
+            if ent in updated:
+                report_expected(ent)
         return conn
 
     def name(self, event: NameEvent) -> Optional[Host]:
