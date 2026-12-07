@@ -87,7 +87,7 @@ class Inspector(EventInterface):
         def report_expected(entity: Entity) -> None:
             """Send expected verdict of updated entity"""
             exp_ver = entity.get_expected_verdict()
-            assert exp_ver, f"Entity in update list, but verdict unkonwn {entity.long_name()}"
+            assert exp_ver, f"Entity in update list, but verdict unknown {entity.long_name()}"
             ev = Properties.EXPECTED.verdict(exp_ver)
             self.system.call_listeners(lambda ln: ln.property_change(entity, ev))
             updated.discard(entity)
