@@ -76,13 +76,7 @@ class Inspector(EventInterface):
             return None  # old connection, old direction -> discard
 
         updated = set()   # entity which status updated
-        listeners: List[Entity] = []  # updated entities of other broadcast listeners, in order
-
-        def update_listener(entity: Entity) -> None:
-            """Mark entity of other broadcast listener updated, unless new"""
-            if not self._check_entity(entity):
-                updated.add(entity)
-                listeners.append(entity)
+        broadcast_listeners: List[Entity] = [] # updated entities of other broadcast listeners, in order
 
         def report_expected(entity: Entity) -> None:
             """Send expected verdict of updated entity"""
@@ -122,12 +116,12 @@ class Inspector(EventInterface):
                 # matched, update seen status
                 change = c.set_seen_now()
                 if change:
-                    update_listener(c)
+                    broadcast_listeners.append(c)
                 changed: List[Entity] = []
                 change = c.target.set_seen_now(changed)  # also the parent host
                 if change:
                     for ent in changed:
-                        update_listener(ent)
+                        broadcast_listeners.append(ent)
             return True
 
         source, target = conn.source, conn.target
@@ -176,9 +170,11 @@ class Inspector(EventInterface):
         for ent in entities:
             if ent in updated:
                 report_expected(ent)
-        for ent in listeners:
-            if ent in updated:
+        # report broadcast listeners, not reported yet
+        for ent in broadcast_listeners:
+            if ent not in updated:
                 report_expected(ent)
+                updated.add(ent)
         return conn
 
     def name(self, event: NameEvent) -> Optional[Host]:
