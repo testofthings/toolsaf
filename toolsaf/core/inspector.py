@@ -78,14 +78,6 @@ class Inspector(EventInterface):
         updated = set()   # entity which status updated
         broadcast_listeners: List[Entity] = [] # updated entities of other broadcast listeners, in order
 
-        def report_expected(entity: Entity) -> None:
-            """Send expected verdict of updated entity"""
-            exp_ver = entity.get_expected_verdict()
-            assert exp_ver, f"Entity in update list, but verdict unknown {entity.long_name()}"
-            ev = Properties.EXPECTED.verdict(exp_ver)
-            self.system.call_listeners(lambda ln: ln.property_change(entity, ev))
-            updated.discard(entity)
-
         def update_seen_status(entity: Addressable) -> bool:
             """Update seen status of entity"""
             changed: List[Entity] = []
@@ -167,14 +159,22 @@ class Inspector(EventInterface):
                 self.system.call_listeners(
                     lambda ln: ln.property_change(conn, (p, v)))  # pylint: disable=cell-var-from-loop
 
+        def report_expected(entity: Entity) -> None:
+            """Send expected verdict of updated entity"""
+            exp_ver = entity.get_expected_verdict()
+            assert exp_ver, f"Entity in update list, but verdict unknown {entity.long_name()}"
+            ev = Properties.EXPECTED.verdict(exp_ver)
+            self.system.call_listeners(lambda ln: ln.property_change(entity, ev))
+            updated.discard(entity)  # remove from set to avoid double reporting
+
+        updated.update(broadcast_listeners)
         for ent in entities:
             if ent in updated:
                 report_expected(ent)
-        # report broadcast listeners, not reported yet
+        # report broadcast listeners not reported yet
         for ent in broadcast_listeners:
-            if ent not in updated:
+            if ent in updated:
                 report_expected(ent)
-                updated.add(ent)
         return conn
 
     def name(self, event: NameEvent) -> Optional[Host]:
