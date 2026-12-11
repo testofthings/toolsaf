@@ -76,6 +76,7 @@ class Inspector(EventInterface):
             return None  # old connection, old direction -> discard
 
         updated = set()   # entity which status updated
+        broadcast_listeners: List[Entity] = [] # updated entities of other broadcast listeners, in order
 
         def update_seen_status(entity: Addressable) -> bool:
             """Update seen status of entity"""
@@ -107,12 +108,12 @@ class Inspector(EventInterface):
                 # matched, update seen status
                 change = c.set_seen_now()
                 if change:
-                    self._check_entity(c)
-                    updated.add(c)
-                change = c.target.set_seen_now()
+                    broadcast_listeners.append(c)
+                changed: List[Entity] = []
+                change = c.target.set_seen_now(changed)  # also the parent host
                 if change:
-                    self._check_entity(c.target)
-                    updated.add(c.target)
+                    for ent in changed:
+                        broadcast_listeners.append(ent)
             return True
 
         source, target = conn.source, conn.target
@@ -158,14 +159,22 @@ class Inspector(EventInterface):
                 self.system.call_listeners(
                     lambda ln: ln.property_change(conn, (p, v)))  # pylint: disable=cell-var-from-loop
 
-        for ent in entities:
-            if ent not in updated:
-                continue
-            exp_ver = ent.get_expected_verdict()
-            assert exp_ver, f"Entity in update list, but verdict unkonwn {ent.long_name()}"
+        def report_expected(entity: Entity) -> None:
+            """Send expected verdict of updated entity"""
+            exp_ver = entity.get_expected_verdict()
+            assert exp_ver, f"Entity in update list, but verdict unknown {entity.long_name()}"
             ev = Properties.EXPECTED.verdict(exp_ver)
-            self.system.call_listeners(lambda ln: ln.property_change(ent, ev))  # pylint: disable=cell-var-from-loop
-            updated.discard(ent)
+            self.system.call_listeners(lambda ln: ln.property_change(entity, ev))
+            updated.discard(entity)  # remove from set to avoid double reporting
+
+        updated.update(broadcast_listeners)
+        for ent in entities:
+            if ent in updated:
+                report_expected(ent)
+        # report broadcast listeners not reported yet
+        for ent in broadcast_listeners:
+            if ent in updated:
+                report_expected(ent)
         return conn
 
     def name(self, event: NameEvent) -> Optional[Host]:

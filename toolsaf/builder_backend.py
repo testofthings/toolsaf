@@ -1350,7 +1350,9 @@ class SystemBackendRunner(SystemBackend):
         parser.add_argument("-R", "--read-statement", type=Path,
                             help="Read JSON serialized security statement from file. Use only with Toolsaf main.py")
         parser.add_argument("-u", "--upload", action="store_true",
-                            help="Upload statement.")
+                            help="Upload tool data")
+        parser.add_argument("-us", "--upload-statement", action="store_true",
+                            help="Upload statement and tool data")
         parser.add_argument("--key-path", type=Path,
                             help="Custom path to API key file")
         parser.add_argument("--api-key", type=str,
@@ -1406,6 +1408,10 @@ class SystemBackendRunner(SystemBackend):
                     events.append(event)  # None for event of removed entity
 
         self.finish_()
+        statement_entities: List[Dict[str, Any]] = []
+        if args.write_statement or args.upload_statement:
+            # Serialize the statement as it was defined, without tool findings
+            statement_entities = SystemSerializer().serialize(self.system)
 
         event_logger = EventLogger(Inspector(self.system, self.system.ignore_rules))
 
@@ -1437,7 +1443,7 @@ class SystemBackendRunner(SystemBackend):
             serializer_version = "2.0"
             serialized_statement: Dict[str, List[Any]] = {}
             # dump security statement JSON
-            serialized_statement[serializer_version] = SystemSerializer().serialize(self.system)
+            serialized_statement[serializer_version] = list(statement_entities)
             # dump events, if any
             if event_logger.logs:
                 event_serializer = EventSerializer(self.system)
@@ -1462,13 +1468,12 @@ class SystemBackendRunner(SystemBackend):
             self.diagram.show = bool(args.show_diagram)
             self.diagram.create_diagram()
 
-        if args.upload:
+        if args.upload or args.upload_statement:
             uploader = Uploader(self.system, allow_insecure=args.insecure)
             uploader.do_upload_pre_procedures(args.key_path, args.api_url, args.api_key)
-            uploader.upload_statement()
-
-            system_serializer = SystemSerializer()
-            uploader.upload_system(system_serializer.serialize(self.system))
+            if args.upload_statement:
+                uploader.upload_statement()
+                uploader.upload_system(statement_entities)
 
             if event_logger.logs:
                 event_serializer = EventSerializer(self.system)

@@ -6,6 +6,8 @@ from toolsaf.core.inspector import Inspector
 from toolsaf.core.event_logger import EventLogger
 from toolsaf.core.model import ModelListener, Host, Connection, Service
 from toolsaf.common.traffic import IPFlow
+from toolsaf.builder_backend import SystemBackend
+from toolsaf.main import UDP
 
 
 class AModelListener(ModelListener):
@@ -77,4 +79,27 @@ def test_registry_events():
         'Device 1 property check:expected=[Pass]',
         'conn Unexpected/Fail Device 1 => 1.0.0.3',
         'host Unexpected/Fail 1.0.0.3',
+    ]
+
+
+def test_broadcast_listeners():
+    sb = SystemBackend()
+    source = sb.device("Source").hw("1:0:0:0:0:1").ip("192.168.0.1")
+    source >> sb.device("Listener 1").hw("1:0:0:0:0:2") / UDP(port=7777).broadcast()
+    source >> sb.device("Listener 2").hw("1:0:0:0:0:3") / UDP(port=7777).broadcast()
+    sb.finish_()
+    lis = AModelListener()
+    event_logger = EventLogger(Inspector(sb.system))
+    event_logger.get_system().model_listeners.append(lis)
+
+    flow = IPFlow.UDP("1:0:0:0:0:1", "192.168.0.1", 1100) >> ("ff:ff:ff:ff:ff:ff", "255.255.255.255", 7777)
+    event_logger.connection(flow)
+    assert lis.labels == [
+        'Source => Listener 1 UDP:7777 255.255.255.255 property check:expected=[Pass]',
+        'Source property check:expected=[Pass]',
+        'Listener 1 UDP:7777 255.255.255.255 property check:expected=[Pass]',
+        'Listener 1 property check:expected=[Pass]',
+        'Source => Listener 2 UDP:7777 255.255.255.255 property check:expected=[Pass]',
+        'Listener 2 UDP:7777 255.255.255.255 property check:expected=[Pass]',
+        'Listener 2 property check:expected=[Pass]',
     ]

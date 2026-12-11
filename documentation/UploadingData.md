@@ -31,9 +31,13 @@ Enter URL for the API: https://
 ```
 
 ### Uploading Data
-Security statements and tool output can be uploaded to the API using the `-u` or `--upload` arguments:
+By default, Toolsaf only uploads the events from the tool output. Use the `-u` or `--upload` arguments:
 ```shell
 python product/statement.py -u -r ../sample-data
+```
+If you want to upload the security statement as well, use `-us` or `--upload-statement` instead:
+```shell
+python product/statement.py -us -r ../sample-data
 ```
 Remember to replace `product` with the correct directory name and `../sample-data` with the correct location of the tool data.
 
@@ -56,7 +60,7 @@ docker run --rm -v "$PWD:/work" --user "$(id -u):$(id -g)" \
   ghcr.io/testofthings/toolsaf:<version> \
   python product/statement.py -u --api-url https://<api-url>:<api-port> --api-key "$TOOLSAF_API_KEY" -r sample-data
 ```
-A statement saved as JSON is uploaded with `python -m toolsaf.main -R statement.json -u` and the same arguments.
+A statement saved as JSON is uploaded with `python -m toolsaf.main -R statement.json -us` and the same arguments.
 
 ### Allow Insecure Connections
 For **debugging purposes**, you can allow insecure API connections using the `--insecure` flag.
