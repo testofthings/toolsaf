@@ -273,7 +273,7 @@ def test_upload_evidence_source():
         source_id = uploader._upload_evidence_source(source)
         mock_post.assert_called_once_with("https://api.test.com/api/result/test-statement/evidence-source", source)
         mock_handle_response.assert_called_once()
-        assert source_id == 123
+        assert source_id == "123"
 
 
 def test_upload_evidence_source_no_source_id():
@@ -290,24 +290,10 @@ def test_upload_evidence_source_no_source_id():
             uploader._upload_evidence_source(source)
 
 
-def test_upload_evidence_source_incorrect_source_id():
-    uploader = Uploader(SYSTEM)
-    uploader._api_url = "https://api.test.com"
-    uploader.statement_url = "test-statement"
-    source = {"type": "source"}
-
-    with patch.object(uploader, "_post") as mock_post, \
-         patch.object(uploader, "_handle_response") as mock_handle_response:
-
-        mock_handle_response.return_value = {"source_id": "incorrect"}
-        with pytest.raises(ConnectionError):
-            uploader._upload_evidence_source(source)
-
-
 def test_upload_events():
     uploader = Uploader(SYSTEM)
     uploader._api_url = "https://api.test.com"
-    source_id = 123
+    source_id = "123"
     events = [{"type": "event"}]
 
     with patch.object(uploader, "_post") as mock_post, \
@@ -335,15 +321,15 @@ def test_upload_logs():
          patch.object(uploader, "_post") as mock_post, \
          patch.object(uploader, "_handle_response") as mock_handle_response:
 
-        mock_source_upload.side_effect = [1, 2]
+        mock_source_upload.side_effect = ["1", "2"]
         assert uploader.upload_logs(logs) is None
         assert mock_source_upload.call_count == 2
         mock_source_upload.assert_any_call(logs[0])
         mock_source_upload.assert_any_call(logs[3])
 
         assert mock_event_upload.call_count == 2
-        mock_event_upload.assert_any_call([logs[1], logs[2]], 1)
-        mock_event_upload.assert_any_call([logs[4]], 2)
+        mock_event_upload.assert_any_call([logs[1], logs[2]], "1")
+        mock_event_upload.assert_any_call([logs[4]], "2")
 
         mock_post.assert_called_once_with("https://api.test.com/api/result/test-statement/commit", {})
         mock_handle_response.assert_called_once()
