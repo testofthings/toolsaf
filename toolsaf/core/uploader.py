@@ -128,20 +128,16 @@ class Uploader:
         response = self._post(url, entities)
         self._handle_response(response, stop_on_error=True)
 
-    def _upload_evidence_source(self, source: Dict[str, Any]) -> int:
+    def _upload_evidence_source(self, source: Dict[str, Any]) -> str:
         """Upload a single EvidenceSource to the API"""
         url = f"{self._api_url}/api/result/{self.statement_url}/evidence-source"
         response = self._post(url, source)
         response_json = self._handle_response(response, stop_on_error=True)
         if not (source_id := response_json.get("source_id")):
             raise ConnectionError("Data upload failed! No source_id returned from server")
-        try:
-            source_id = int(source_id)
-        except ValueError as e:
-            raise ConnectionError("Data upload failed! Invalid source_id returned from server") from e
-        return source_id
+        return str(source_id)
 
-    def _upload_events(self, events: List[Dict[str, Any]], source_id: int) -> None:
+    def _upload_events(self, events: List[Dict[str, Any]], source_id: str) -> None:
         """Upload Events related to an EvidenceSource"""
         url = f"{self._api_url}/api/result/evidence-source/{source_id}/events"
         response = self._post(url, events)
@@ -150,7 +146,7 @@ class Uploader:
     def upload_logs(self, logs: List[Dict[str, Any]]) -> None:
         """Upload EvidenceSources and related Events in batches to the API"""
         events: List[Dict[str, Any]] = []
-        source_id = 0
+        source_id = ""
         for entry in logs:
             if entry["type"] == "source":
                 if events:
